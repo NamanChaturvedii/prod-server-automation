@@ -1,0 +1,14 @@
+# Managed by Ansible - HTTP: ACME challenges + redirect everything to HTTPS
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name {{ app_hosts | join(' ') }};
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}

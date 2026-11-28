@@ -1,0 +1,101 @@
+- name: Install nginx and certbot
+  ansible.builtin.apt:
+    name: [nginx, certbot]
+    state: present
+
+- name: ACME webroot
+  ansible.builtin.file:
+    path: /var/www/certbot
+    state: directory
+    mode: "0755"
+
+- name: Remove default site
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+  notify: reload nginx
+
+- name: Global security settings + websocket map
+  ansible.builtin.template:
+    src: security.conf.j2
+    dest: /etc/nginx/conf.d/security.conf
+    mode: "0644"
+  notify: reload nginx
+
+- name: HTTP site (ACME + redirect)
+  ansible.builtin.template:
+    src: acme.conf.j2
+    dest: /etc/nginx/sites-available/acme.conf
+    mode: "0644"
+  notify: reload nginx
+
+- name: Enable HTTP site
+  ansible.builtin.file:
+    src: /etc/nginx/sites-available/acme.conf
+    dest: /etc/nginx/sites-enabled/acme.conf
+    state: link
+  notify: reload nginx
+
+- name: nginx running
+  ansible.builtin.service:
+    name: nginx
+    state: started
+    enabled: true
+
+- name: Apply HTTP config now (certbot needs it)
+  ansible.builtin.meta: flush_handlers
+
+# ---- certificates: restore from S3 first (avoids LE rate limits on rebuild) ----
+- name: Restore certs from S3 if this is a fresh server
+  ansible.builtin.shell: |
+    if [ ! -d /etc/letsencrypt/live ]; then
+      if /usr/local/bin/aws s3 cp s3://{{ backup_bucket }}/letsencrypt/letsencrypt.tgz /tmp/le.tgz --region {{ aws_region }}; then
+        tar xzf /tmp/le.tgz -C /etc && rm -f /tmp/le.tgz && echo restored
+      fi
+    fi
+  register: le_restore
+  changed_when: "'restored' in le_restore.stdout"
+
+- name: Obtain certificates (skipped if cert exists)
+  ansible.builtin.command: >
+    certbot certonly --webroot -w /var/www/certbot
+    -d {{ item }} --non-interactive --agree-tos -m {{ letsencrypt_email }}
+    {{ '--staging' if letsencrypt_staging else '' }}
+  args:
+    creates: "/etc/letsencrypt/live/{{ item }}/fullchain.pem"
+  loop: "{{ app_hosts }}"
+  register: certbot_run
+
+- name: Save certs to S3 when new ones were issued
+  ansible.builtin.shell: |
+    tar czf /tmp/le.tgz -C /etc letsencrypt \
+      && /usr/local/bin/aws s3 cp /tmp/le.tgz s3://{{ backup_bucket }}/letsencrypt/letsencrypt.tgz --region {{ aws_region }} \
+      && rm -f /tmp/le.tgz
+  when: certbot_run.changed
+
+- name: Renewal deploy hook (reload nginx + re-save to S3)
+  ansible.builtin.template:
+    src: le-deploy-hook.sh.j2
+    dest: /etc/letsencrypt/renewal-hooks/deploy/reload-nginx-and-backup.sh
+    mode: "0755"
+
+- name: Renewal timer enabled
+  ansible.builtin.service:
+    name: certbot.timer
+    state: started
+    enabled: true
+
+# ---- HTTPS sites ----
+- name: HTTPS sites
+  ansible.builtin.template:
+    src: apps.conf.j2
+    dest: /etc/nginx/sites-available/apps.conf
+    mode: "0644"
+  notify: reload nginx
+
+- name: Enable HTTPS sites
+  ansible.builtin.file:
+    src: /etc/nginx/sites-available/apps.conf
+    dest: /etc/nginx/sites-enabled/apps.conf
+    state: link
+  notify: reload nginx

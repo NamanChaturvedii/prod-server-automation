@@ -12,3 +12,12 @@ k3s_svc_cidr: 10.43.0.0/16
 traefik_http_nodeport: 30080
 ecr_registry: 287629436195.dkr.ecr.ap-south-1.amazonaws.com
 ecr_namespaces: [portfolio, kundaligyan]
+
+# nginx + Let's Encrypt
+letsencrypt_email: namanchaturvedi58@gmail.com
+letsencrypt_staging: false
+traefik_upstream: "127.0.0.1:30080"
+app_hosts:
+  - portfolio.apps.namanchat.online
+  - kundali.apps.namanchat.online
+  - status.apps.namanchat.online
