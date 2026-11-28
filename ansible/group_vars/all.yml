@@ -29,3 +29,8 @@ kg_server_tag: e33af9d
 kg_client_tag: 7a2ff7b
 mongo_image: mongo:8.0
 mongo_storage: 5Gi
+
+# Portfolio (image from Project 1's Jenkins pipeline)
+portfolio_namespace: portfolio
+portfolio_host: portfolio.apps.namanchat.online
+portfolio_tag: "17"

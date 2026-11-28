@@ -1,3 +1,7 @@
+# Pattern: kubectl diff (rc 0 = same, 1 = different, >1 = error) -> apply only if different.
+# Makes the role truly idempotent (plain 'apply' reports stringData Secrets as 'configured' every time).
+
+# ---------------- KundaliGyan ----------------
 - name: KundaliGyan manifest dir
   ansible.builtin.file:
     path: /opt/k8s/kundaligyan
@@ -11,20 +15,60 @@
     mode: "0600"
   loop: [mongo.yaml, server.yaml, client.yaml, ingress.yaml]
 
-- name: Apply secrets from Vault via stdin (never written to disk or logs)
+- name: Diff secrets (from Vault, via stdin)
+  ansible.builtin.command: k3s kubectl diff -f -
+  args:
+    stdin: "{{ lookup('template', 'kundaligyan/secrets.yaml.j2') }}"
+  register: kg_secrets_diff
+  failed_when: kg_secrets_diff.rc > 1
+  changed_when: false
+  no_log: true
+
+- name: Apply secrets (only if different)
   ansible.builtin.command: k3s kubectl apply -f -
   args:
     stdin: "{{ lookup('template', 'kundaligyan/secrets.yaml.j2') }}"
-  register: kg_secrets
-  changed_when: "'configured' in kg_secrets.stdout or 'created' in kg_secrets.stdout"
+  when: kg_secrets_diff.rc == 1
   no_log: true
 
-- name: Apply KundaliGyan manifests
-  ansible.builtin.command: k3s kubectl apply -f /opt/k8s/kundaligyan/
-  register: kg_apply
-  changed_when: "'configured' in kg_apply.stdout or 'created' in kg_apply.stdout"
+- name: Diff KundaliGyan manifests
+  ansible.builtin.command: k3s kubectl diff -f /opt/k8s/kundaligyan/
+  register: kg_diff
+  failed_when: kg_diff.rc > 1
+  changed_when: false
 
-- name: Wait for rollouts
+- name: Apply KundaliGyan manifests (only if different)
+  ansible.builtin.command: k3s kubectl apply -f /opt/k8s/kundaligyan/
+  when: kg_diff.rc == 1
+
+- name: Wait for KundaliGyan rollouts
   ansible.builtin.command: "k3s kubectl -n {{ kg_namespace }} rollout status {{ item }} --timeout=300s"
   loop: [statefulset/mongo, deployment/kg-server, deployment/kg-client]
+  changed_when: false
+
+# ---------------- Portfolio ----------------
+- name: Portfolio manifest dir
+  ansible.builtin.file:
+    path: /opt/k8s/portfolio
+    state: directory
+    mode: "0700"
+
+- name: Render portfolio manifest
+  ansible.builtin.template:
+    src: portfolio/portfolio.yaml.j2
+    dest: /opt/k8s/portfolio/portfolio.yaml
+    mode: "0600"
+
+- name: Diff portfolio
+  ansible.builtin.command: k3s kubectl diff -f /opt/k8s/portfolio/
+  register: pf_diff
+  failed_when: pf_diff.rc > 1
+  changed_when: false
+
+- name: Apply portfolio (only if different)
+  ansible.builtin.command: k3s kubectl apply -f /opt/k8s/portfolio/
+  when: pf_diff.rc == 1
+
+- name: Wait for portfolio rollout
+  ansible.builtin.command: "k3s kubectl -n {{ portfolio_namespace }} rollout status deployment/portfolio --timeout=180s"
   changed_when: false
