@@ -1,0 +1,18 @@
+# Managed by Ansible - customises k3s' bundled Traefik
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    service:
+      type: NodePort
+    ports:
+      web:
+        nodePort: {{ traefik_http_nodeport }}
+        forwardedHeaders:
+          trustedIPs:
+            - 127.0.0.1/32
+            - 172.31.0.0/16
+            - {{ k3s_pod_cidr }}

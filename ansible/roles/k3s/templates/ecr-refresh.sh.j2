@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Managed by Ansible - refresh ECR pull secret using the EC2 instance role (no keys)
+set -euo pipefail
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+KUBECTL="/usr/local/bin/k3s kubectl"
+TOKEN=$(/usr/local/bin/aws ecr get-login-password --region {{ aws_region }})
+
+for NS in {{ ecr_namespaces | join(' ') }}; do
+  $KUBECTL create namespace "$NS" --dry-run=client -o yaml | $KUBECTL apply -f -
+  $KUBECTL -n "$NS" create secret docker-registry ecr-creds \
+    --docker-server={{ ecr_registry }} \
+    --docker-username=AWS \
+    --docker-password="$TOKEN" \
+    --dry-run=client -o yaml | $KUBECTL apply -f -
+  for i in $(seq 1 15); do $KUBECTL -n "$NS" get sa default >/dev/null 2>&1 && break; sleep 2; done
+  $KUBECTL -n "$NS" patch serviceaccount default \
+    -p '{"imagePullSecrets":[{"name":"ecr-creds"}]}'
+done
+echo "ECR creds refreshed at $(date)"

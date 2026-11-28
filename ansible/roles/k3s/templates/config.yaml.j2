@@ -1,0 +1,5 @@
+# Managed by Ansible - read by k3s at startup
+write-kubeconfig-mode: "0600"
+node-name: prod-server
+disable:
+  - servicelb        # host Nginx owns 80/443, not klipper-lb

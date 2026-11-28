@@ -1,0 +1,8 @@
+[Unit]
+Description=Refresh ECR pull secret in k3s
+After=k3s.service
+Wants=k3s.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/ecr-refresh.sh

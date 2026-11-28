@@ -4,3 +4,4 @@
   roles:
     - { role: common, tags: [common] }
     - { role: hardening, tags: [hardening] }
+    - { role: k3s, tags: [k3s] }

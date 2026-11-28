@@ -1,0 +1,101 @@
+# ---- UFW: let pods and services talk to each other / the API ----
+- name: UFW allow k3s pod and service networks
+  community.general.ufw:
+    rule: allow
+    from_ip: "{{ item }}"
+  loop:
+    - "{{ k3s_pod_cidr }}"
+    - "{{ k3s_svc_cidr }}"
+
+# ---- k3s config BEFORE install (k3s reads it on first start) ----
+- name: k3s config directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - /etc/rancher/k3s
+    - /var/lib/rancher/k3s/server/manifests
+
+- name: k3s config.yaml
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: /etc/rancher/k3s/config.yaml
+    mode: "0600"
+  notify: restart k3s
+
+- name: Traefik as internal NodePort ingress
+  ansible.builtin.template:
+    src: traefik-config.yaml.j2
+    dest: /var/lib/rancher/k3s/server/manifests/traefik-config.yaml
+    mode: "0600"
+
+- name: Install k3s (skipped if already installed)
+  ansible.builtin.shell: curl -sfL https://get.k3s.io | sh -
+  environment:
+    INSTALL_K3S_CHANNEL: "{{ k3s_channel }}"
+  args:
+    creates: /usr/local/bin/k3s
+
+- name: Wait for node Ready
+  ansible.builtin.command: k3s kubectl wait --for=condition=Ready node --all --timeout=180s
+  changed_when: false
+
+- name: kubeconfig for ubuntu user
+  ansible.builtin.file:
+    path: /home/ubuntu/.kube
+    state: directory
+    owner: ubuntu
+    group: ubuntu
+    mode: "0700"
+
+- name: Copy kubeconfig
+  ansible.builtin.copy:
+    src: /etc/rancher/k3s/k3s.yaml
+    dest: /home/ubuntu/.kube/config
+    remote_src: true
+    owner: ubuntu
+    group: ubuntu
+    mode: "0600"
+
+# ---- AWS CLI v2 (uses instance role) ----
+- name: Download AWS CLI v2
+  ansible.builtin.unarchive:
+    src: https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
+    dest: /tmp
+    remote_src: true
+    creates: /usr/local/bin/aws
+
+- name: Install AWS CLI v2
+  ansible.builtin.command: /tmp/aws/install
+  args:
+    creates: /usr/local/bin/aws
+
+# ---- ECR pull secret refresher ----
+- name: ECR refresh script
+  ansible.builtin.template:
+    src: ecr-refresh.sh.j2
+    dest: /usr/local/bin/ecr-refresh.sh
+    mode: "0750"
+
+- name: ECR refresh systemd units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop:
+    - ecr-refresh.service
+    - ecr-refresh.timer
+
+- name: Enable ECR refresh timer
+  ansible.builtin.systemd:
+    name: ecr-refresh.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Run ECR refresh once now
+  ansible.builtin.systemd:
+    name: ecr-refresh.service
+    state: started
+  changed_when: false
