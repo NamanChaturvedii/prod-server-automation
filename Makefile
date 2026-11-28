@@ -54,7 +54,7 @@ down: $(if $(filter 1,$(SKIP_BACKUP)),,backup)  ## Backup, then destroy the serv
 
 status:  ## HTTP health of all public endpoints
 > @for u in https://portfolio.apps.namanchat.online/health https://kundali.apps.namanchat.online/ https://status.apps.namanchat.online/; do \
-    printf "%-50s " $$u; curl -s -o /dev/null -w "%{http_code}\n" --max-time 10 $$u; done
+    printf "%-50s " $$u; curl -s -o /dev/null -w "%{http_code}\n" --max-time 10 $$u || true; done
 
 ssh:  ## SSH into the server
 > ssh -i ~/.ssh/prod-server ubuntu@$(EIP)
