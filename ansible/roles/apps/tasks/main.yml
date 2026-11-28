@@ -1,3 +1,14 @@
+# Namespaces must exist before 'kubectl diff' (server dry-run needs them) - ERR6
+- name: Ensure app namespaces exist
+  ansible.builtin.shell: |
+    k3s kubectl get namespace {{ item }} >/dev/null 2>&1 && echo exists || k3s kubectl create namespace {{ item }}
+  loop:
+    - "{{ kg_namespace }}"
+    - "{{ portfolio_namespace }}"
+    - "{{ kuma_namespace }}"
+  register: ns_result
+  changed_when: "'created' in ns_result.stdout"
+
 # Pattern: kubectl diff (rc 0 = same, 1 = different, >1 = error) -> apply only if different.
 # Makes the role truly idempotent (plain 'apply' reports stringData Secrets as 'configured' every time).
 
@@ -71,4 +82,31 @@
 
 - name: Wait for portfolio rollout
   ansible.builtin.command: "k3s kubectl -n {{ portfolio_namespace }} rollout status deployment/portfolio --timeout=180s"
+  changed_when: false
+
+# ---------------- Uptime Kuma ----------------
+- name: Kuma manifest dir
+  ansible.builtin.file:
+    path: /opt/k8s/monitoring
+    state: directory
+    mode: "0700"
+
+- name: Render Kuma manifest
+  ansible.builtin.template:
+    src: monitoring/kuma.yaml.j2
+    dest: /opt/k8s/monitoring/kuma.yaml
+    mode: "0600"
+
+- name: Diff Kuma
+  ansible.builtin.command: k3s kubectl diff -f /opt/k8s/monitoring/
+  register: kuma_diff
+  failed_when: kuma_diff.rc > 1
+  changed_when: false
+
+- name: Apply Kuma (only if different)
+  ansible.builtin.command: k3s kubectl apply -f /opt/k8s/monitoring/
+  when: kuma_diff.rc == 1
+
+- name: Wait for Kuma rollout
+  ansible.builtin.command: "k3s kubectl -n {{ kuma_namespace }} rollout status deployment/uptime-kuma --timeout=300s"
   changed_when: false

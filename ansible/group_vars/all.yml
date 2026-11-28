@@ -38,3 +38,8 @@ portfolio_tag: "17"
 # Backups
 backup_schedule: "0 */6 * * *"
 backup_prefix: backups/kundaligyan
+
+# Uptime Kuma (status page + alerts)
+kuma_namespace: monitoring
+kuma_host: status.apps.namanchat.online
+kuma_image: louislam/uptime-kuma:2
