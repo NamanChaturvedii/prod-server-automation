@@ -10,7 +10,7 @@ EIP   := $(shell terraform -chdir=terraform/persistent output -raw eip_public_ip
 AUTO  ?= 0
 
 define confirm
-if [ "$(AUTO)" != "1" ]; then read -p "Apply this plan? [y/N] " a; [ "$$a" = "y" ] || { echo "Aborted."; exit 1; }; fi
+if [ "$(AUTO)" != "1" ]; then read -p "Apply this plan? [y/N] " a; case "$$a" in y|Y|yes|YES) ;; *) echo "Aborted."; exit 1;; esac; fi
 endef
 
 .PHONY: help plan up infra configure restore-if-empty down backup status ssh stop start
