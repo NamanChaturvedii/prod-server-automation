@@ -1,0 +1,15 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+terraform.tfvars
+# Ansible
+.vault_pass
+ansible/inventory/hosts.ini
+*.retry
+# Keys / secrets
+*.pem
+*.key
+.env
