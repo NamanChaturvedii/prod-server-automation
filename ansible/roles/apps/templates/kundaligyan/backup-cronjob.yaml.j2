@@ -1,0 +1,60 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: mongo-backup
+  namespace: {{ kg_namespace }}
+spec:
+  schedule: "{{ backup_schedule }}"
+  timeZone: "Asia/Kolkata"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: Never
+          volumes:
+            - name: work
+              emptyDir: {}
+          initContainers:
+            - name: dump
+              image: {{ mongo_image }}
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -e
+                  mongodump --host mongo-0.mongo --username root \
+                    --password "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin \
+                    --db kundaligyan --gzip --archive=/work/kg.archive.gz
+                  ls -lh /work
+              env:
+                - name: MONGO_INITDB_ROOT_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: mongo-auth
+                      key: MONGO_INITDB_ROOT_PASSWORD
+              volumeMounts:
+                - name: work
+                  mountPath: /work
+              resources:
+                limits:
+                  memory: 256Mi
+          containers:
+            - name: upload
+              image: amazon/aws-cli:latest
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -e
+                  TS=$(date +%Y-%m-%d_%H%M)
+                  aws s3 cp /work/kg.archive.gz s3://{{ backup_bucket }}/{{ backup_prefix }}/$TS.archive.gz --region {{ aws_region }}
+                  aws s3 cp /work/kg.archive.gz s3://{{ backup_bucket }}/{{ backup_prefix }}/latest.archive.gz --region {{ aws_region }}
+                  echo "BACKUP_OK $TS"
+              volumeMounts:
+                - name: work
+                  mountPath: /work
+              resources:
+                limits:
+                  memory: 256Mi

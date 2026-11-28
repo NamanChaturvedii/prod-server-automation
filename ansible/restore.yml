@@ -1,0 +1,41 @@
+# Usage:
+#   ansible-playbook restore.yml                                   # restore latest
+#   ansible-playbook restore.yml -e restore_key=backups/kundaligyan/2026-11-28_1800.archive.gz
+- name: Restore KundaliGyan MongoDB from S3
+  hosts: prod
+  become: true
+  vars:
+    backup_key: "{{ restore_key | default(backup_prefix ~ '/latest.archive.gz') }}"
+    job_name: "mongo-restore-{{ ansible_date_time.epoch }}"
+  tasks:
+    - name: Restore with the app stopped
+      block:
+        - name: Stop app writes (scale server to 0)
+          ansible.builtin.command: "k3s kubectl -n {{ kg_namespace }} scale deployment/kg-server --replicas=0"
+
+        - name: Start restore job ({{ backup_key }})
+          ansible.builtin.command: k3s kubectl apply -f -
+          args:
+            stdin: "{{ lookup('template', 'templates/restore-job.yaml.j2') }}"
+
+        - name: Wait for restore to complete
+          ansible.builtin.command: "k3s kubectl -n {{ kg_namespace }} wait --for=condition=complete job/{{ job_name }} --timeout=600s"
+          changed_when: false
+
+      always:
+        - name: Restore job logs
+          ansible.builtin.command: "k3s kubectl -n {{ kg_namespace }} logs job/{{ job_name }} --all-containers"
+          register: restore_logs
+          changed_when: false
+          failed_when: false
+
+        - name: Show logs
+          ansible.builtin.debug:
+            var: restore_logs.stdout_lines
+
+        - name: Start app again (always, even if restore failed)
+          ansible.builtin.command: "k3s kubectl -n {{ kg_namespace }} scale deployment/kg-server --replicas=1"
+
+        - name: Wait for app
+          ansible.builtin.command: "k3s kubectl -n {{ kg_namespace }} rollout status deployment/kg-server --timeout=180s"
+          changed_when: false

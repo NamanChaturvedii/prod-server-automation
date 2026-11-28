@@ -1,0 +1,46 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ job_name }}
+  namespace: {{ kg_namespace }}
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      volumes:
+        - name: work
+          emptyDir: {}
+      initContainers:
+        - name: download
+          image: amazon/aws-cli:latest
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -e
+              aws s3 cp s3://{{ backup_bucket }}/{{ backup_key }} /work/restore.archive.gz --region {{ aws_region }}
+              ls -lh /work
+          volumeMounts:
+            - name: work
+              mountPath: /work
+      containers:
+        - name: restore
+          image: {{ mongo_image }}
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -e
+              mongorestore --host mongo-0.mongo --username root \
+                --password "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin \
+                --nsInclude 'kundaligyan.*' --drop --gzip --archive=/work/restore.archive.gz
+              echo "RESTORE_OK"
+          env:
+            - name: MONGO_INITDB_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mongo-auth
+                  key: MONGO_INITDB_ROOT_PASSWORD
+          volumeMounts:
+            - name: work
+              mountPath: /work

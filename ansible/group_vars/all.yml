@@ -34,3 +34,7 @@ mongo_storage: 5Gi
 portfolio_namespace: portfolio
 portfolio_host: portfolio.apps.namanchat.online
 portfolio_tag: "17"
+
+# Backups
+backup_schedule: "0 */6 * * *"
+backup_prefix: backups/kundaligyan

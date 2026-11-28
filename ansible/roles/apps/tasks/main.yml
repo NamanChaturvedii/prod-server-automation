@@ -13,7 +13,7 @@
     src: "kundaligyan/{{ item }}.j2"
     dest: "/opt/k8s/kundaligyan/{{ item }}"
     mode: "0600"
-  loop: [mongo.yaml, server.yaml, client.yaml, ingress.yaml]
+  loop: [mongo.yaml, server.yaml, client.yaml, ingress.yaml, backup-cronjob.yaml]
 
 - name: Diff secrets (from Vault, via stdin)
   ansible.builtin.command: k3s kubectl diff -f -
