@@ -1,0 +1,36 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ kuma_job }}
+  namespace: {{ kuma_namespace }}
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: kuma-data
+        - name: work
+          emptyDir: {}
+      initContainers:
+        - name: tar
+          image: busybox:1.36
+          command: ["/bin/sh", "-c"]
+          args: ["tar czf /work/kuma-data.tgz -C /data . && ls -lh /work"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+              readOnly: true
+            - name: work
+              mountPath: /work
+      containers:
+        - name: upload
+          image: amazon/aws-cli:latest
+          command: ["/bin/sh", "-c"]
+          args: ["aws s3 cp /work/kuma-data.tgz s3://{{ backup_bucket }}/kuma/kuma-data.tgz --region {{ aws_region }} && echo KUMA_BACKUP_OK"]
+          volumeMounts:
+            - name: work
+              mountPath: /work

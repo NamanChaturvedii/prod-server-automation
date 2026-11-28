@@ -32,6 +32,45 @@ spec:
       labels:
         app: uptime-kuma
     spec:
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: kuma-data
+        - name: work
+          emptyDir: {}
+      initContainers:
+        # fresh (empty) volume after a rebuild -> pull last config snapshot from S3
+        - name: fetch-backup
+          image: amazon/aws-cli:latest
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              if [ -z "$(ls -A /data)" ]; then
+                aws s3 cp s3://{{ backup_bucket }}/kuma/kuma-data.tgz /work/kuma-data.tgz --region {{ aws_region }} \
+                  || echo "no Kuma backup yet - starting fresh"
+              else
+                echo "Kuma data present - skip restore"
+              fi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: work
+              mountPath: /work
+        - name: extract
+          image: busybox:1.36
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              if [ -f /work/kuma-data.tgz ] && [ -z "$(ls -A /data)" ]; then
+                tar xzf /work/kuma-data.tgz -C /data && echo "Kuma data restored from S3"
+              else
+                echo "nothing to restore"
+              fi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: work
+              mountPath: /work
       containers:
         - name: kuma
           image: {{ kuma_image }}
@@ -56,10 +95,6 @@ spec:
               memory: 96Mi
             limits:
               memory: 320Mi
-      volumes:
-        - name: data
-          persistentVolumeClaim:
-            claimName: kuma-data
 ---
 apiVersion: v1
 kind: Service

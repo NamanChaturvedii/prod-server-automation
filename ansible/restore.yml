@@ -1,14 +1,37 @@
 # Usage:
-#   ansible-playbook restore.yml                                   # restore latest
-#   ansible-playbook restore.yml -e restore_key=backups/kundaligyan/2026-11-28_1800.archive.gz
+#   ansible-playbook restore.yml                               # force restore latest
+#   ansible-playbook restore.yml -e only_if_empty=true         # rebuild: restore only if DB has 0 documents
+#   ansible-playbook restore.yml -e restore_key=backups/kundaligyan/<file>.archive.gz
 - name: Restore KundaliGyan MongoDB from S3
   hosts: prod
   become: true
   vars:
+    only_if_empty: false
     backup_key: "{{ restore_key | default(backup_prefix ~ '/latest.archive.gz') }}"
     job_name: "mongo-restore-{{ ansible_date_time.epoch }}"
   tasks:
+    - name: Wait for Mongo
+      ansible.builtin.command: "k3s kubectl -n {{ kg_namespace }} rollout status statefulset/mongo --timeout=300s"
+      changed_when: false
+
+    - name: Count documents in kundaligyan DB
+      ansible.builtin.shell: |
+        PW=$(k3s kubectl -n {{ kg_namespace }} get secret mongo-auth -o jsonpath='{.data.MONGO_INITDB_ROOT_PASSWORD}' | base64 -d)
+        k3s kubectl -n {{ kg_namespace }} exec mongo-0 -- mongosh -u root -p "$PW" --authenticationDatabase admin --quiet \
+          --eval 'const d=db.getSiblingDB("kundaligyan"); let n=0; d.getCollectionNames().forEach(c=>n+=d[c].countDocuments()); print(n)'
+      register: db_docs
+      changed_when: false
+
+    - name: Decide
+      ansible.builtin.set_fact:
+        do_restore: "{{ (not (only_if_empty | bool)) or ((db_docs.stdout | trim | int) == 0) }}"
+
+    - name: Show decision
+      ansible.builtin.debug:
+        msg: "Documents in DB: {{ db_docs.stdout | trim }} -> restore: {{ do_restore }}"
+
     - name: Restore with the app stopped
+      when: do_restore | bool
       block:
         - name: Stop app writes (scale server to 0)
           ansible.builtin.command: "k3s kubectl -n {{ kg_namespace }} scale deployment/kg-server --replicas=0"
@@ -21,7 +44,6 @@
         - name: Wait for restore to complete
           ansible.builtin.command: "k3s kubectl -n {{ kg_namespace }} wait --for=condition=complete job/{{ job_name }} --timeout=600s"
           changed_when: false
-
       always:
         - name: Restore job logs
           ansible.builtin.command: "k3s kubectl -n {{ kg_namespace }} logs job/{{ job_name }} --all-containers"
@@ -33,7 +55,7 @@
           ansible.builtin.debug:
             var: restore_logs.stdout_lines
 
-        - name: Start app again (always, even if restore failed)
+        - name: Start app again (always)
           ansible.builtin.command: "k3s kubectl -n {{ kg_namespace }} scale deployment/kg-server --replicas=1"
 
         - name: Wait for app

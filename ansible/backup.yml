@@ -1,0 +1,37 @@
+# Takes a fresh MongoDB backup + a consistent Uptime Kuma snapshot to S3.
+# Used by 'make backup' and automatically before 'make down'.
+- name: Backup MongoDB + Uptime Kuma to S3
+  hosts: prod
+  become: true
+  vars:
+    stamp: "{{ ansible_date_time.epoch }}"
+    kuma_job: "kuma-backup-{{ ansible_date_time.epoch }}"
+  tasks:
+    - name: Start Mongo backup job
+      ansible.builtin.command: "k3s kubectl -n {{ kg_namespace }} create job --from=cronjob/mongo-backup mongo-backup-manual-{{ stamp }}"
+
+    - name: Wait for Mongo backup
+      ansible.builtin.command: "k3s kubectl -n {{ kg_namespace }} wait --for=condition=complete job/mongo-backup-manual-{{ stamp }} --timeout=300s"
+      changed_when: false
+
+    - name: Kuma snapshot (Kuma stopped = consistent SQLite copy)
+      block:
+        - name: Stop Kuma
+          ansible.builtin.command: "k3s kubectl -n {{ kuma_namespace }} scale deployment/uptime-kuma --replicas=0"
+
+        - name: Wait for Kuma pod to exit
+          ansible.builtin.command: "k3s kubectl -n {{ kuma_namespace }} wait --for=delete pod -l app=uptime-kuma --timeout=120s"
+          failed_when: false
+          changed_when: false
+
+        - name: Start Kuma backup job
+          ansible.builtin.command: k3s kubectl apply -f -
+          args:
+            stdin: "{{ lookup('template', 'templates/kuma-backup-job.yaml.j2') }}"
+
+        - name: Wait for Kuma backup
+          ansible.builtin.command: "k3s kubectl -n {{ kuma_namespace }} wait --for=condition=complete job/{{ kuma_job }} --timeout=300s"
+          changed_when: false
+      always:
+        - name: Start Kuma again
+          ansible.builtin.command: "k3s kubectl -n {{ kuma_namespace }} scale deployment/uptime-kuma --replicas=1"
