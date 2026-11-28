@@ -1,0 +1,10 @@
+# Managed by Ansible - 00- prefix wins over 50-cloud-init.conf (first value wins)
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+MaxAuthTries 3
+X11Forwarding no
+AllowUsers {{ ssh_allow_users | join(' ') }}
+ClientAliveInterval 300
+ClientAliveCountMax 2

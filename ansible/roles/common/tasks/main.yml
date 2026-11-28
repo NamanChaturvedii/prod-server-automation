@@ -1,0 +1,38 @@
+- name: Update apt cache and apply safe upgrades
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+    upgrade: safe
+
+- name: Install base packages
+  ansible.builtin.apt:
+    name: [curl, ca-certificates, gnupg, jq, unzip, htop, python3-systemd]
+    state: present
+
+- name: Set timezone
+  community.general.timezone:
+    name: "{{ timezone }}"
+
+- name: Check for swapfile
+  ansible.builtin.stat:
+    path: /swapfile
+  register: swap_stat
+
+- name: Create, format and enable swap (only if missing)
+  ansible.builtin.shell: |
+    fallocate -l {{ swap_size_mb }}M /swapfile
+    chmod 600 /swapfile
+    mkswap /swapfile
+    swapon /swapfile
+  when: not swap_stat.stat.exists
+
+- name: Persist swap in fstab
+  ansible.builtin.lineinfile:
+    path: /etc/fstab
+    line: "/swapfile none swap sw 0 0"
+
+- name: Prefer RAM over swap
+  ansible.posix.sysctl:
+    name: vm.swappiness
+    value: "10"
+    state: present

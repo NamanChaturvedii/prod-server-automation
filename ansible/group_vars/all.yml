@@ -1,0 +1,6 @@
+timezone: Asia/Kolkata
+swap_size_mb: 2048
+ssh_allow_users: [ubuntu]
+fail2ban_bantime: 1h
+fail2ban_findtime: 10m
+fail2ban_maxretry: 5

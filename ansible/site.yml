@@ -1,0 +1,6 @@
+- name: Configure production server
+  hosts: prod
+  become: true
+  roles:
+    - { role: common, tags: [common] }
+    - { role: hardening, tags: [hardening] }
