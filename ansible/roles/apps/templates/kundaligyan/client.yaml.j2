@@ -1,0 +1,54 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kg-client
+  namespace: {{ kg_namespace }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kg-client
+  template:
+    metadata:
+      labels:
+        app: kg-client
+    spec:
+      imagePullSecrets:
+        - name: ecr-creds
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+      containers:
+        - name: client
+          image: {{ ecr_registry }}/kundaligyan-client:{{ kg_client_tag }}
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 10
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kg-client
+  namespace: {{ kg_namespace }}
+spec:
+  selector:
+    app: kg-client
+  ports:
+    - port: 80
+      targetPort: 8080

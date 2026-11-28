@@ -21,3 +21,11 @@ app_hosts:
   - portfolio.apps.namanchat.online
   - kundali.apps.namanchat.online
   - status.apps.namanchat.online
+
+# KundaliGyan
+kg_namespace: kundaligyan
+kg_host: kundali.apps.namanchat.online
+kg_server_tag: e33af9d
+kg_client_tag: 7a2ff7b
+mongo_image: mongo:8.0
+mongo_storage: 5Gi

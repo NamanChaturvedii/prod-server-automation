@@ -1,0 +1,74 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kg-server
+  namespace: {{ kg_namespace }}
+spec:
+  replicas: 1                # Socket.io: single replica, no sticky sessions needed
+  selector:
+    matchLabels:
+      app: kg-server
+  template:
+    metadata:
+      labels:
+        app: kg-server
+      annotations:
+        checksum/secret: "{{ lookup('template', 'kundaligyan/secrets.yaml.j2') | hash('sha256') }}"
+    spec:
+      imagePullSecrets:
+        - name: ecr-creds
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000      # numeric uid: image USER is the name "node"
+        runAsGroup: 1000
+      initContainers:
+        - name: wait-for-mongo
+          image: busybox:1.36
+          command: ["sh", "-c", "until nc -z mongo-0.mongo 27017; do echo waiting for mongo; sleep 3; done"]
+      containers:
+        - name: server
+          image: {{ ecr_registry }}/kundaligyan-server:{{ kg_server_tag }}
+          ports:
+            - containerPort: 5000
+          envFrom:
+            - secretRef:
+                name: kg-server-env
+          env:
+            - name: PORT
+              value: "5000"
+            - name: NODE_ENV
+              value: production
+            - name: CLIENT_URL
+              value: "https://{{ kg_host }}"
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 5000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 5000
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 384Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kg-server
+  namespace: {{ kg_namespace }}
+spec:
+  selector:
+    app: kg-server
+  ports:
+    - port: 5000
+      targetPort: 5000

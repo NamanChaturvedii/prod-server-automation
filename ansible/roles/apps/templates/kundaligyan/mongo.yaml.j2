@@ -1,0 +1,90 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mongo-init
+  namespace: {{ kg_namespace }}
+data:
+  create-app-user.js: |
+    // runs ONLY on first start with an empty data dir
+    db = db.getSiblingDB('kundaligyan');
+    db.createUser({
+      user: process.env.APP_USER,
+      pwd: process.env.APP_PASSWORD,
+      roles: [ { role: 'readWrite', db: 'kundaligyan' } ]
+    });
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongo
+  namespace: {{ kg_namespace }}
+spec:
+  clusterIP: None            # headless: gives stable DNS mongo-0.mongo
+  selector:
+    app: mongo
+  ports:
+    - port: 27017
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mongo
+  namespace: {{ kg_namespace }}
+spec:
+  serviceName: mongo
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mongo
+  template:
+    metadata:
+      labels:
+        app: mongo
+    spec:
+      containers:
+        - name: mongo
+          image: {{ mongo_image }}
+          args: ["--wiredTigerCacheSizeGB", "0.25"]   # fit in 2 GB RAM
+          ports:
+            - containerPort: 27017
+          envFrom:
+            - secretRef:
+                name: mongo-auth
+          env:
+            - name: MONGO_INITDB_DATABASE
+              value: kundaligyan
+          volumeMounts:
+            - name: data
+              mountPath: /data/db
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+          readinessProbe:
+            tcpSocket:
+              port: 27017
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 27017
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 600Mi
+      volumes:
+        - name: init
+          configMap:
+            name: mongo-init
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: local-path
+        resources:
+          requests:
+            storage: {{ mongo_storage }}

@@ -1,0 +1,30 @@
+- name: KundaliGyan manifest dir
+  ansible.builtin.file:
+    path: /opt/k8s/kundaligyan
+    state: directory
+    mode: "0700"
+
+- name: Render KundaliGyan manifests (no secrets on disk)
+  ansible.builtin.template:
+    src: "kundaligyan/{{ item }}.j2"
+    dest: "/opt/k8s/kundaligyan/{{ item }}"
+    mode: "0600"
+  loop: [mongo.yaml, server.yaml, client.yaml, ingress.yaml]
+
+- name: Apply secrets from Vault via stdin (never written to disk or logs)
+  ansible.builtin.command: k3s kubectl apply -f -
+  args:
+    stdin: "{{ lookup('template', 'kundaligyan/secrets.yaml.j2') }}"
+  register: kg_secrets
+  changed_when: "'configured' in kg_secrets.stdout or 'created' in kg_secrets.stdout"
+  no_log: true
+
+- name: Apply KundaliGyan manifests
+  ansible.builtin.command: k3s kubectl apply -f /opt/k8s/kundaligyan/
+  register: kg_apply
+  changed_when: "'configured' in kg_apply.stdout or 'created' in kg_apply.stdout"
+
+- name: Wait for rollouts
+  ansible.builtin.command: "k3s kubectl -n {{ kg_namespace }} rollout status {{ item }} --timeout=300s"
+  loop: [statefulset/mongo, deployment/kg-server, deployment/kg-client]
+  changed_when: false
